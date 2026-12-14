@@ -58,6 +58,28 @@ describe("handleChatCore Headroom diagnostics", () => {
     });
   });
 
+  it.each(["openai", "commandcode"])("keeps %s API errors intact while logging a short HTML summary", async (provider) => {
+    const html = '<!DOCTYPE html><html><head><title>gateway | 522: Connection timed out</title></head><body>Cloudflare Ray ID: <strong>a69a7782af3b29f3</strong></body></html>';
+    executeMock.mockResolvedValue({
+      response: new Response(html, { status: 522 }),
+      url: "https://gateway.example/v1/chat/completions",
+      headers: {}, transformedBody: null,
+    });
+    const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), errorLine: vi.fn() };
+    const result = await handleChatCore({
+      body: { model: "test-model", stream: false, messages: [{ role: "user", content: "hi" }] },
+      modelInfo: { provider, model: "test-model" },
+      credentials: { apiKey: "test-key", providerSpecificData: {} },
+      log, connectionId: "test-conn", rtkEnabled: false,
+    });
+    expect(result.status).toBe(522);
+    expect((await result.response.json()).error.message).toContain(html);
+    const output = JSON.stringify(log.errorLine.mock.calls);
+    expect(output).toContain("Connection timed out");
+    expect(output).toContain("a69a7782af3b29f3");
+    expect(output).not.toContain("<!DOCTYPE");
+  });
+
   it("logs why Headroom was skipped on chat completions", async () => {
     const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn() };
 
