@@ -43,6 +43,7 @@ describe("pingModelByKind reasoning models (#3010)", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(body.max_tokens).toBe(1024);
+    expect(fetchMock.mock.calls[0][0]).toBe("http://127.0.0.1:20127/api/models/test/completion");
   });
 
   it("treats a reasoning-only (length-limited) response as ok:true", async () => {

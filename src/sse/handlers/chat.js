@@ -37,7 +37,7 @@ import { DEFAULT_SYSTEMONE_ROUTER_MODEL } from "open-sse/services/systemoneRoute
  * Supports: OpenAI, Claude, Gemini, OpenAI Responses API formats
  * Format detection and translation handled by translator
  */
-export async function handleChat(request, clientRawRequest = null) {
+export async function handleChat(request, clientRawRequest = null, { dashboardModelTest = false } = {}) {
   let body;
   try {
     body = await request.json();
@@ -111,7 +111,9 @@ export async function handleChat(request, clientRawRequest = null) {
 
   // Check if model is a combo (has multiple models with fallback)
   const comboModels = await getComboModels(modelStr);
-  const combosOnlyDenied = enforceCombosOnly(modelStr, comboModels, settings);
+  // Only the protected dashboard probe sets this server-side option. Never read
+  // it from request headers/body: public inference must remain combo-only.
+  const combosOnlyDenied = dashboardModelTest ? null : enforceCombosOnly(modelStr, comboModels, settings);
   if (combosOnlyDenied) return combosOnlyDenied;
   if (comboModels) {
     // Check for combo-specific strategy first, fallback to global

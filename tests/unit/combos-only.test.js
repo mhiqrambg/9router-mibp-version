@@ -41,6 +41,7 @@ vi.mock("open-sse/handlers/chatCore.js", () => ({ handleChatCore: mocks.handleCh
 
 const keyAccess = await import("../../src/sse/services/keyAccess.js");
 const { handleChat } = await import("../../src/sse/handlers/chat.js");
+const { POST: dashboardCompletion } = await import("../../src/app/api/models/test/completion/route.js");
 
 const enc = new TextEncoder();
 const sse = (frames) => new Response(new ReadableStream({
@@ -56,11 +57,11 @@ beforeEach(() => {
   });
 });
 
-const chat = (model) => handleChat(new Request("http://localhost/v1/chat/completions", {
+const chat = (model, options, extra = {}) => handleChat(new Request("http://localhost/v1/chat/completions", {
   method: "POST",
-  headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({ model, stream: true, messages: [{ role: "user", content: "hi" }] }),
-}));
+  headers: { "Content-Type": "application/json", ...extra.headers },
+  body: JSON.stringify({ model, stream: true, messages: [{ role: "user", content: "hi" }], ...extra.body }),
+}), null, options);
 
 describe("combos-only helpers", () => {
   it("is disabled without the flag", () => {
@@ -96,5 +97,37 @@ describe("combos-only chat gate", () => {
     expect(r.status).toBe(404);
     expect(mocks.getProviderCredentials).not.toHaveBeenCalled();
     expect(mocks.handleChatCore).not.toHaveBeenCalled();
+  });
+
+  it("lets the trusted dashboard probe test a model outside every combo", async () => {
+    const response = await dashboardCompletion(new Request("http://localhost/api/models/test/completion", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "openai/not-in-any-combo", stream: true, messages: [{ role: "user", content: "hi" }] }),
+    }));
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('"content":"hi"');
+  });
+
+  it("does not accept a dashboard bypass from public request headers or body", async () => {
+    const response = await chat("openai/not-in-any-combo", undefined, {
+      headers: { "x-9r-model-test": "true" },
+      body: { dashboardModelTest: true },
+    });
+    expect(response.status).toBe(404);
+    expect(mocks.getProviderCredentials).not.toHaveBeenCalled();
+  });
+
+  it("keeps key restrictions on the trusted dashboard probe", async () => {
+    fx.keys["sk-limited"] = { isActive: true, access: { restricted: true, allow: ["Main"] } };
+    try {
+      const response = await chat("openai/not-in-any-combo", { dashboardModelTest: true }, {
+        headers: { Authorization: "Bearer sk-limited" },
+      });
+      expect(response.status).toBe(403);
+      expect(mocks.getProviderCredentials).not.toHaveBeenCalled();
+    } finally {
+      delete fx.keys["sk-limited"];
+    }
   });
 });

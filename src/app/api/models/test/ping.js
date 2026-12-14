@@ -191,7 +191,7 @@ export async function pingModelByKind(model, kind, baseUrl = `http://127.0.0.1:$
     return { ok: true, latencyMs, error: null, status: res.status };
   }
 
-  const res = await fetch(`${baseUrl}/api/v1/chat/completions`, {
+  const res = await fetch(`${baseUrl}/api/models/test/completion`, {
     method: "POST",
     headers,
     body: JSON.stringify({
