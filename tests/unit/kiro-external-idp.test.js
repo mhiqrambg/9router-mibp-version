@@ -1,6 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const originalFetch = global.fetch;
+const { fetchMock } = vi.hoisted(() => ({ fetchMock: vi.fn() }));
+vi.mock("undici", async () => ({
+  ...await vi.importActual("undici"),
+  fetch: fetchMock,
+}));
 const TEST_CLIENT_ID = "00000000-0000-4000-8000-000000000000";
 const TEST_SCOPE = `api://${TEST_CLIENT_ID}/codewhisperer:conversations offline_access`;
 const TEST_EMAIL = "user@example.com";
@@ -13,6 +18,7 @@ function makeJwt(payload) {
 describe("Kiro external_idp (CLIProxyAPI) import and refresh", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    fetchMock.mockReset();
     vi.resetModules();
     global.fetch = originalFetch;
   });
@@ -20,12 +26,11 @@ describe("Kiro external_idp (CLIProxyAPI) import and refresh", () => {
   afterEach(() => {
     vi.doUnmock("next/server");
     vi.doUnmock("@/models");
-    vi.doUnmock("../../open-sse/utils/proxyFetch.js");
     global.fetch = originalFetch;
   });
 
   it("refreshes Microsoft external_idp tokens with form-encoded OAuth body", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
+    fetchMock.mockResolvedValue({
       ok: true,
       json: () => Promise.resolve({
         access_token: "new-access-token",
@@ -33,7 +38,6 @@ describe("Kiro external_idp (CLIProxyAPI) import and refresh", () => {
         expires_in: 3600,
       }),
     });
-    global.fetch = fetchMock;
 
     const { refreshKiroToken } = await import("../../open-sse/services/tokenRefresh.js");
     const result = await refreshKiroToken("old-refresh-token", {
@@ -78,8 +82,6 @@ describe("Kiro external_idp (CLIProxyAPI) import and refresh", () => {
 
   it("rejects external_idp refresh endpoints outside Microsoft login", async () => {
     const { refreshKiroToken } = await import("../../open-sse/services/tokenRefresh.js");
-    const fetchMock = vi.fn();
-    global.fetch = fetchMock;
 
     const result = await refreshKiroToken("old-refresh-token", {
       authMethod: "external_idp",
@@ -114,31 +116,28 @@ describe("Kiro external_idp (CLIProxyAPI) import and refresh", () => {
   });
 
   it("sends TokenType for external_idp Kiro usage probes", async () => {
-    const calls = [];
-    vi.doMock("../../open-sse/utils/proxyFetch.js", () => ({
-      proxyAwareFetch: vi.fn(async (url, init) => {
-        calls.push({ url, init });
-        return {
-          ok: true,
-          json: async () => ({
-            subscriptionInfo: { subscriptionTitle: "Kiro Enterprise" },
-            usageBreakdownList: [],
-          }),
-        };
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        subscriptionInfo: { subscriptionTitle: "Kiro Enterprise" },
+        usageBreakdownList: [],
       }),
-    }));
+    });
 
     const { getKiroUsage } = await import("../../open-sse/services/usage/kiro.js");
+    // A configured proxy keeps AWS usage probes on the undici transport rather
+    // than the direct MITM-DNS bypass (which owns its own HTTPS socket).
     const result = await getKiroUsage("microsoft-access-token", {
       authMethod: "external_idp",
       profileArn: "arn:aws:codewhisperer:us-east-1:123456789012:profile/ABC",
-    });
+    }, { enabled: true, url: "http://proxy.test:3128", strictProxy: true });
 
     expect(result.plan).toBe("Kiro Enterprise");
-    expect(calls).toHaveLength(1);
-    expect(calls[0].init.headers.Authorization).toBe("Bearer microsoft-access-token");
-    expect(calls[0].init.headers.TokenType).toBe("EXTERNAL_IDP");
-    expect(calls[0].init.headers.tokentype).toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, init] = fetchMock.mock.calls[0];
+    expect(init.headers.Authorization).toBe("Bearer microsoft-access-token");
+    expect(init.headers.TokenType).toBe("EXTERNAL_IDP");
+    expect(init.headers.tokentype).toBeUndefined();
   });
 
   it("imports CLIProxyAPI external_idp JSON as a Kiro OAuth connection", async () => {

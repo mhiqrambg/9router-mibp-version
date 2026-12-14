@@ -10,6 +10,8 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
+const originalFetch = globalThis.fetch;
+
 // ─── DefaultExecutor.buildHeaders() ──────────────────────────────────────────
 
 describe("DefaultExecutor.buildHeaders() — claude provider", () => {
@@ -29,7 +31,7 @@ describe("DefaultExecutor.buildHeaders() — claude provider", () => {
       headers["Anthropic-Version"] === "2023-06-01" ||
       headers["anthropic-version"] === "2023-06-01";
     expect(hasVersion).toBe(true);
-    expect(headers["User-Agent"]).toBe("claude-cli/2.1.280 (external, sdk-cli)");
+    expect(headers["User-Agent"]).toBe("claude-cli/2.1.337 (external, cli)");
   });
 
   it("includes heavy-agent beta flags for claude-opus-5", () => {
@@ -266,20 +268,25 @@ describe("DefaultExecutor.buildHeaders() — anthropic-compatible stripping", ()
 describe("proxyAwareFetch — api.anthropic.com routing", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.doUnmock("undici");
+    vi.doUnmock("got-scraping");
+    globalThis.fetch = originalFetch;
   });
 
   // JA3 spoofing through got-scraping is intentionally disabled in proxyFetch
   // ("not in use", kept commented for a future re-enable), so a non-streaming
-  // api.anthropic.com request must go straight through native fetch.
-  it("sends a non-streaming api.anthropic.com request through native fetch", async () => {
+  // api.anthropic.com request must go straight through undici fetch.
+  it("sends a non-streaming api.anthropic.com request through undici fetch", async () => {
     const gotScrapingMock = vi.fn();
     vi.doMock("got-scraping", () => ({ gotScraping: gotScrapingMock }));
 
-    const originalFetch = globalThis.fetch;
     const nativeFetch = vi.fn().mockResolvedValue(
       Response.json({ id: "msg_test" }),
     );
-    globalThis.fetch = nativeFetch;
+    vi.doMock("undici", async () => ({
+      ...await vi.importActual("undici"),
+      fetch: nativeFetch,
+    }));
 
     vi.resetModules();
     const { proxyAwareFetch } = await import("open-sse/utils/proxyFetch.js");
@@ -298,8 +305,6 @@ describe("proxyAwareFetch — api.anthropic.com routing", () => {
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.id).toBe("msg_test");
-
-    globalThis.fetch = originalFetch;
   });
 
   it("falls back gracefully when got-scraping throws on non-streaming path", async () => {
@@ -309,8 +314,7 @@ describe("proxyAwareFetch — api.anthropic.com routing", () => {
       return { gotScraping: fn };
     });
 
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = vi.fn().mockResolvedValue({
+    const nativeFetch = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
       statusText: "OK",
@@ -319,6 +323,10 @@ describe("proxyAwareFetch — api.anthropic.com routing", () => {
       text: async () => "{}",
       json: async () => ({}),
     });
+    vi.doMock("undici", async () => ({
+      ...await vi.importActual("undici"),
+      fetch: nativeFetch,
+    }));
 
     vi.resetModules();
     const { proxyAwareFetch } = await import("open-sse/utils/proxyFetch.js");
@@ -330,14 +338,13 @@ describe("proxyAwareFetch — api.anthropic.com routing", () => {
     });
 
     expect(res.ok).toBe(true);
-    globalThis.fetch = originalFetch;
   });
 
   it("does NOT route non-Anthropic hosts through gotScraping", async () => {
     const gotScrapingMock = vi.fn();
     vi.doMock("got-scraping", () => ({ gotScraping: gotScrapingMock }));
 
-    globalThis.fetch = vi.fn().mockResolvedValue({
+    const nativeFetch = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
       statusText: "OK",
@@ -346,6 +353,10 @@ describe("proxyAwareFetch — api.anthropic.com routing", () => {
       text: async () => "{}",
       json: async () => ({}),
     });
+    vi.doMock("undici", async () => ({
+      ...await vi.importActual("undici"),
+      fetch: nativeFetch,
+    }));
 
     vi.resetModules();
     const { proxyAwareFetch } = await import("open-sse/utils/proxyFetch.js");
@@ -357,5 +368,6 @@ describe("proxyAwareFetch — api.anthropic.com routing", () => {
     });
 
     expect(gotScrapingMock).not.toHaveBeenCalled();
+    expect(nativeFetch).toHaveBeenCalledOnce();
   });
 });

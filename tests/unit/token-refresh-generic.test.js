@@ -9,20 +9,24 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const originalFetch = global.fetch;
+const { fetchMock } = vi.hoisted(() => ({ fetchMock: vi.fn() }));
+vi.mock("undici", async () => ({
+  ...await vi.importActual("undici"),
+  fetch: fetchMock,
+}));
 
 function mockFetchOnce(payload, { ok = true, status = 200 } = {}) {
-  const fn = vi.fn().mockResolvedValue({
+  fetchMock.mockResolvedValue({
     ok,
     status,
     json: () => Promise.resolve(payload),
     text: () => Promise.resolve(JSON.stringify(payload)),
   });
-  global.fetch = fn;
-  return fn;
+  return fetchMock;
 }
 
 describe("refreshAccessToken — config-driven profiles", () => {
-  beforeEach(() => { vi.clearAllMocks(); vi.resetModules(); global.fetch = originalFetch; });
+  beforeEach(() => { vi.clearAllMocks(); fetchMock.mockReset(); vi.resetModules(); global.fetch = originalFetch; });
   afterEach(() => { global.fetch = originalFetch; });
 
   it("iflow: Basic Auth header from clientId:clientSecret, form body keeps client_secret", async () => {
@@ -103,7 +107,7 @@ describe("refreshAccessToken — config-driven profiles", () => {
   });
 });
 describe("Cline refresh", () => {
-  beforeEach(() => { vi.clearAllMocks(); vi.resetModules(); global.fetch = originalFetch; });
+  beforeEach(() => { vi.clearAllMocks(); fetchMock.mockReset(); vi.resetModules(); global.fetch = originalFetch; });
   afterEach(() => { global.fetch = originalFetch; });
 
   it("uses the extension JSON refresh contract", async () => {

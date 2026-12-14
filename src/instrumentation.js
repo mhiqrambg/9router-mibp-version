@@ -8,6 +8,11 @@ export async function register() {
     const { installCatalogSource } = await import("open-sse/providers/catalogOverride.js");
     await installCatalogSource();
 
+    // Server-only: the caps a user declared for a custom model live in the
+    // database; handed to capabilities.js the same way.
+    const { installCustomCapsSource } = await import("open-sse/providers/customCapsOverride.js");
+    await installCustomCapsSource();
+
     // Dashboard-edited per-model capabilities (Vision / Reasoning) must reach
     // capability resolution, not just the badge in the UI.
     const { installModelCapOverrides } = await import("@/lib/modelCaps/overrides.js");

@@ -43,14 +43,17 @@ describe("deepseek-v4-1-flash capabilities (#4293)", () => {
 });
 
 // ── #4244 LIVE_CATALOG_PROVIDERS includes zed ────────────────────────────
-// ModelSelectModal.js is JSX so we cannot import it in Vitest without a
-// JSX transform.  Read the source text and verify the constant definition
-// directly — this is reliable and does not require a full React setup.
+// Import the shared live-catalog list directly; the remaining picker checks
+// read its JSX source without requiring a React transform.
 
 import fs from "fs";
-import path from "path";
+import { LIVE_CATALOG_PROVIDERS } from "@/shared/utils/selectableModels.js";
 
-describe("ModelSelectModal LIVE_CATALOG_PROVIDERS includes zed (#4244)", () => {
+// #4244 added zed to the picker's live-catalog list. That list now lives in
+// selectableModels so the Combo picker, the CLI-tool cards and
+// /api/providers/[id]/models share one definition; this guards the same intent
+// without pinning it to a string inside ModelSelectModal.
+describe("LIVE_CATALOG_PROVIDERS includes zed (#4244)", () => {
   let src;
   beforeAll(() => {
     const fileUrl = new URL("../../src/shared/components/ModelSelectModal.js", import.meta.url);
@@ -58,24 +61,14 @@ describe("ModelSelectModal LIVE_CATALOG_PROVIDERS includes zed (#4244)", () => {
   });
 
   it("includes zed in LIVE_CATALOG_PROVIDERS", () => {
-    // Match the const definition line and verify zed is present
-    const match = src.match(/const LIVE_CATALOG_PROVIDERS\s*=\s*\[([^\]]+)\]/);
-    expect(match).toBeTruthy();
-    const list = match[1];
-    expect(list).toContain('"zed"');
+    expect(LIVE_CATALOG_PROVIDERS).toContain("zed");
   });
 
-  it("still includes cursor", () => {
-    const match = src.match(/const LIVE_CATALOG_PROVIDERS\s*=\s*\[([^\]]+)\]/);
-    const list = match[1];
-    expect(list).toContain('"cursor"');
-    // MIBP fork (§5 Cline fork-priority): cline/clinepass were intentionally
-    // dropped from the live-catalog list — their shared endpoint returns the
-    // full ~451-model catalog with no per-account entitlement filter, so the
-    // modal uses the static registry instead (commit 2208444b). Only cursor
-    // and zed use per-account live catalogs here.
-    expect(list).not.toContain('"cline"');
-    expect(list).not.toContain('"clinepass"');
+  it("keeps cursor live and cline providers on their static catalogs", () => {
+    expect(LIVE_CATALOG_PROVIDERS).toContain("cursor");
+    // Their shared endpoint has no per-account entitlement filter.
+    expect(LIVE_CATALOG_PROVIDERS).not.toContain("cline");
+    expect(LIVE_CATALOG_PROVIDERS).not.toContain("clinepass");
   });
 
   it("zedModels hook call is present in the file", () => {

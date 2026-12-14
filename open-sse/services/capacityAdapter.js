@@ -10,6 +10,7 @@
  */
 import { getCapabilitiesForModel } from "../providers/capabilities.js";
 import { routeModelRejectsMedia } from "./mediaLaneSupport.js";
+import { resolveProviderAlias } from "./model.js";
 
 export const CAPABILITY_KEYS = ["vision", "pdf", "audioInput", "videoInput"];
 const HARD_CAPS = new Set(CAPABILITY_KEYS);
@@ -76,14 +77,20 @@ export function getActiveAdapterStrategy(requiredCapabilities, settings) {
 
 function modelSatisfies(modelStr, requiredHard) {
   const slash = modelStr.indexOf("/");
-  const provider = slash > 0 ? modelStr.slice(0, slash) : "";
+  // Combo members keep the operator-facing alias (e.g. "kr/auto"); capability
+  // entries are keyed by provider id ("kiro"), so resolve it before lookup.
+  const routeAlias = slash > 0 ? modelStr.slice(0, slash) : "";
+  const provider = resolveProviderAlias(routeAlias);
   const model = slash > 0 ? modelStr.slice(slash + 1) : modelStr;
   // The catalog can claim vision for a model whose gateway still rejects
   // image parts (nutaraline's `:flex` lane advertises vision:true and answers
   // 400 vision_not_supported). A learned rejection outranks the catalog: if
   // this model can't read images through its own route, the combo's pinned
   // reader must be seated instead.
-  if (requiredHard.includes("vision") && routeModelRejectsMedia(provider, model)) return false;
+  if (requiredHard.includes("vision") && (
+    routeModelRejectsMedia(routeAlias, model)
+    || (provider !== routeAlias && routeModelRejectsMedia(provider, model))
+  )) return false;
   const caps = getCapabilitiesForModel(provider, model);
   return requiredHard.every((c) => caps[c] === true);
 }

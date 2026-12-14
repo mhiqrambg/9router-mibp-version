@@ -68,8 +68,8 @@ describe("getCapabilitiesForModel", () => {
     }
   });
 
-  it("reports Claude Fable 5.1 as a permanent adaptive-thinking model", () => {
-    expect(getCapabilitiesForModel("claude", "claude-fable-5-1")).toMatchObject({
+  it("reports Claude Fable 5.2 as a permanent adaptive-thinking model", () => {
+    expect(getCapabilitiesForModel("claude", "claude-fable-5-2")).toMatchObject({
       ...claudeSonnet5Expected,
       thinkingCanDisable: false,
     });
@@ -283,10 +283,10 @@ describe("getCapabilitiesForModel — codebuddy-cn provider overrides", () => {
     expect(haiku55.contextWindow).toBe(1000000);
     expect(haiku55.maxOutput).toBe(128000);
 
-    // The override is provider-scoped: the global haiku pattern (claude-budget) still
-    // governs every other provider, including the bare/anthropic lookup.
-    expect(getCapabilitiesForModel(undefined, "claude-haiku-5-5").thinkingFormat).toBe("claude-budget");
-    expect(getCapabilitiesForModel("claude", "claude-haiku-5-5").thinkingFormat).toBe("claude-budget");
+    // The canonical 5.5 entry is adaptive everywhere else, while 4.5 keeps the
+    // extended-thinking shape the haiku pattern describes.
+    expect(getCapabilitiesForModel(undefined, "claude-haiku-5-5").thinkingFormat).toBe("claude-adaptive");
+    expect(getCapabilitiesForModel("claude", "claude-haiku-5-5").thinkingFormat).toBe("claude-adaptive");
     expect(getCapabilitiesForModel("opencode-go", "claude-haiku-4-5-20251001").thinkingFormat).toBe("claude-budget");
   });
 
@@ -304,7 +304,7 @@ describe("getCapabilitiesForModel — codebuddy-cn provider overrides", () => {
     // the generic fallback still governs unlisted commandcode models
     expect(getCapabilitiesForModel("commandcode", "deepseek/deepseek-v4.1-flash")).toMatchObject({
       contextWindow: 1000000,
-      maxOutput: 384000,
+      maxOutput: 200000,
     });
   });
 });
@@ -370,6 +370,90 @@ describe("getCapabilitiesForModel custom overrides", () => {
       },
     });
   };
+
+  it.each(["overrides-first", "declarations-first"])(
+    "preserves declarations and authoritative overrides when installed %s",
+    (order) => {
+      const provider = "custom-composed-provider";
+      const model = "private-composed-model";
+      const declarations = {
+        getDeclaredCaps: (pid, mid) => pid === provider && mid === model
+          ? { vision: true, audioInput: true }
+          : null,
+      };
+      const overrides = {
+        getCaps: (pid, mid) => pid === provider && mid === model
+          ? { vision: false }
+          : null,
+      };
+      capabilitiesModule.setCustomCapsSource(null);
+      try {
+        const sources = order === "overrides-first"
+          ? [overrides, declarations]
+          : [declarations, overrides];
+        for (const source of sources) capabilitiesModule.setCustomCapsSource(source);
+        expect(getCapabilitiesForModel(provider, model)).toMatchObject({
+          vision: false,
+          audioInput: true,
+        });
+
+        // Refreshing the authoritative reader must not discard declarations.
+        capabilitiesModule.setCustomCapsSource({
+          getCaps: (pid, mid) => pid === provider && mid === model
+            ? { vision: true, reasoning: true }
+            : null,
+        });
+        expect(getCapabilitiesForModel(provider, model)).toMatchObject({
+          vision: true,
+          audioInput: true,
+          reasoning: true,
+        });
+      } finally {
+        capabilitiesModule.setCustomCapsSource(null);
+      }
+      expect(getCapabilitiesForModel(provider, model)).toMatchObject({
+        vision: false,
+        audioInput: false,
+        reasoning: false,
+      });
+    },
+  );
+
+  it("uses catalog identity for limits without changing custom capability identity", () => {
+    const provider = "custom-node-with-catalog";
+    const catalogProvider = "custom-catalog-provider";
+    const model = "private-catalog-model";
+    capabilitiesModule.setCustomCapsSource(null);
+    capabilitiesModule.setCatalogSource({
+      getModalities: (pid, mid) => pid === catalogProvider && mid === model
+        ? { vision: true }
+        : null,
+      getLimits: (pid, mid) => pid === catalogProvider && mid === model
+        ? { contextWindow: 64000, maxOutput: 4096 }
+        : null,
+    });
+    try {
+      capabilitiesModule.setCustomCapsSource({
+        getDeclaredCaps: (pid, mid) => pid === provider && mid === model
+          ? { audioInput: true }
+          : null,
+      });
+      capabilitiesModule.setCustomCapsSource({
+        getCaps: (pid, mid) => pid === provider && mid === model
+          ? { vision: false }
+          : null,
+      });
+      expect(getCapabilitiesForModel(provider, model, catalogProvider)).toMatchObject({
+        vision: false,
+        audioInput: true,
+        contextWindow: 64000,
+        maxOutput: 4096,
+      });
+    } finally {
+      capabilitiesModule.setCustomCapsSource(null);
+      capabilitiesModule.setCatalogSource(null);
+    }
+  });
 
   it("keeps an explicit false from a dashboard edit when the table says true", () => {
     const model = "deepseek-v4.1-flash";

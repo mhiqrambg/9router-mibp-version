@@ -10,10 +10,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const originalFetch = global.fetch;
+const { fetchMock } = vi.hoisted(() => ({ fetchMock: vi.fn() }));
+vi.mock("undici", async () => ({
+  ...await vi.importActual("undici"),
+  fetch: fetchMock,
+}));
 
 describe("Codex Refresh Token", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    fetchMock.mockReset();
     vi.resetModules();
     global.fetch = originalFetch;
   });
@@ -23,11 +29,10 @@ describe("Codex Refresh Token", () => {
   });
 
   function mockFetchWithJson(payload) {
-    const fetchMock = vi.fn().mockResolvedValue({
+    fetchMock.mockResolvedValue({
       ok: true,
       json: () => Promise.resolve(payload),
     });
-    global.fetch = fetchMock;
     return fetchMock;
   }
 

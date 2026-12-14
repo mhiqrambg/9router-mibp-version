@@ -14,7 +14,7 @@ import { addAllowEntries, removeAllowEntries } from "@/shared/utils/keyAccess.js
 
 const PREVIEW_LIMIT = 3;
 
-export default function KeyAccessControls({ apiKey, onChange, onRequestRestrict }) {
+export default function KeyAccessControls({ apiKey, onChange, onRequestRestrict, inline = false }) {
   const access = apiKey.access || { restricted: false, allow: [] };
   const [pickerOpen, setPickerOpen] = useState(false);
   const [listOpen, setListOpen] = useState(false);
@@ -59,7 +59,7 @@ export default function KeyAccessControls({ apiKey, onChange, onRequestRestrict 
   const renderChip = (entry) => (
     <span
       key={entry}
-      className="flex min-w-0 max-w-[240px] items-center gap-1 rounded-xl border border-primary/30 bg-primary/10 px-2 py-0.5 font-mono text-xs text-text-main"
+      className="flex min-w-0 max-w-[240px] items-center gap-1 rounded-xl border border-brand-500/30 bg-brand-500/10 px-2 py-0.5 font-mono text-xs text-text-main"
     >
       <span className="truncate" title={entry}>{entry}</span>
       <button
@@ -74,7 +74,7 @@ export default function KeyAccessControls({ apiKey, onChange, onRequestRestrict 
   );
 
   return (
-    <div className="mt-2 min-w-0" data-testid="key-access">
+    <div className={inline ? "min-w-0" : "mt-2 min-w-0"} data-testid="key-access">
       <Toggle
         size="sm"
         checked={access.restricted}
@@ -90,7 +90,7 @@ export default function KeyAccessControls({ apiKey, onChange, onRequestRestrict 
           {hiddenCount > 0 && (
             <button
               onClick={() => setListOpen(true)}
-              className="rounded-xl border border-primary/30 bg-primary/5 px-2 py-0.5 text-xs font-medium text-primary hover:bg-primary/10"
+              className="rounded-xl border border-brand-500/30 bg-brand-500/5 px-2 py-0.5 text-xs font-medium text-primary hover:bg-brand-500/10"
               title={`Show all ${access.allow.length} allowed entries`}
               aria-haspopup="dialog"
             >
@@ -99,7 +99,7 @@ export default function KeyAccessControls({ apiKey, onChange, onRequestRestrict 
           )}
           <button
             onClick={openPicker}
-            className="flex items-center gap-0.5 rounded-xl border border-dashed border-black/10 px-2 py-0.5 text-xs font-medium text-primary hover:border-primary/50 dark:border-white/10"
+            className="flex items-center gap-0.5 rounded-xl border border-dashed border-black/10 px-2 py-0.5 text-xs font-medium text-primary hover:border-brand-500/50 dark:border-white/10"
           >
             <span className="material-symbols-outlined leading-none" style={{ fontSize: "14px" }}>add</span>
             Add combo or model
@@ -177,4 +177,5 @@ KeyAccessControls.propTypes = {
   }).isRequired,
   onChange: PropTypes.func.isRequired,
   onRequestRestrict: PropTypes.func.isRequired,
+  inline: PropTypes.bool,
 };
